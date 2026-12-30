@@ -110,3 +110,17 @@ AGPL-3.0 (same as red-run)
 - **red-run**: https://github.com/ranxianglei/red-run (reference architecture)
 - **Claude Code**: Anthropic
 - **Codex CLI**: OpenAI
+
+## Visual Identity
+
+### Logo
+The shadowrun logo features ASCII block letters with a wave-inspired design. See `logo.txt` for the full ASCII art.
+
+### Animation
+Generate ocean waves animation (inspired by leo-code-art):
+
+```bash
+python animation.py
+```
+
+Creates a 14-second looping ASCII animation with wave patterns, foam effects, and drift dynamics. Requires numpy.

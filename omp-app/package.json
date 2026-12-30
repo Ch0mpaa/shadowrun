@@ -1,0 +1,17 @@
+{
+  "name": "shadowrun-omp-app",
+  "version": "1.0.0",
+  "description": "Shadowrun custom OMP application for penetration testing",
+  "type": "module",
+  "main": "shadowrun-app.ts",
+  "scripts": {
+    "start": "bun run shadowrun-app.ts",
+    "build": "bun build shadowrun-app.ts --outdir dist"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}

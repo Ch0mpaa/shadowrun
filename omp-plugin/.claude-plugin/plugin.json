@@ -1,0 +1,10 @@
+{
+  "name": "shadowrun",
+  "description": "Penetration testing and CTF skill library for OMP and Claude Code",
+  "version": "1.0.0",
+  "author": {
+    "name": "Shadowrun Team"
+  },
+  "category": "security",
+  "homepage": "https://github.com/ranxianglei/shadowrun"
+}

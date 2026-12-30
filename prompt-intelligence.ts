@@ -15,9 +15,9 @@
  * 4. Apply learned patterns to shadowrun
  */
 
-import { ProxyLogger } from './src/proxy/logger';
-import { PromptExtractor } from './src/proxy/prompt-extractor';
-import { PromptLearner } from './src/proxy/prompt-learner';
+import { ProxyLogger } from './omp-app/src/proxy/logger';
+import { PromptExtractor } from './omp-app/src/proxy/prompt-extractor';
+import { PromptLearner } from './omp-app/src/proxy/prompt-learner';
 import { join } from 'path';
 import { writeFileSync } from 'fs';
 

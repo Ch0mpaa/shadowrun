@@ -9,7 +9,7 @@
  * 3. Detect guardrail triggers
  */
 
-import { ProxyLogger, wrapClaudeAPI } from './src/proxy/logger';
+import { ProxyLogger, wrapClaudeAPI } from './proxy/logger';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 

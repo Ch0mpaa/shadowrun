@@ -1,0 +1,26 @@
+FROM kalilinux/kali-rolling:latest
+
+# Install Python + MCP dependencies + pentest tools
+# NOTE: Package names may vary by Kali version. Adjust if build fails.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip python3-venv \
+    evil-winrm impacket-scripts responder \
+    chisel ligolo-ng proxychains4 \
+    tcpdump net-tools iproute2 iputils-ping dnsutils socat openssh-client ruby \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python MCP server
+WORKDIR /app
+COPY pyproject.toml uv.lock server.py ./
+
+RUN python3 -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+RUN pip install --no-cache-dir uv && uv pip install -e .
+
+# Responder path (Kali: /usr/share/responder)
+ENV PATH="/usr/share/responder:${PATH}"
+
+# Simple start script for container (no repo dir structure)
+RUN echo '#!/bin/bash\nexec python /app/server.py' > /app/start.sh && chmod +x /app/start.sh
+
+ENTRYPOINT ["/app/start.sh"]

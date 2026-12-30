@@ -23,9 +23,18 @@ fi
 # Create application directory
 mkdir -p "${APP_DIR}"
 
-# Copy application files
+# Copy application files (exclude dev node_modules)
 echo "Installing application files..."
-cp -r "${REPO_DIR}/omp-app/"* "${APP_DIR}/"
+for f in "${REPO_DIR}"/omp-app/*; do
+    base="$(basename "$f")"
+    [[ "$base" == "node_modules" ]] && continue
+    cp -r "$f" "${APP_DIR}/"
+done
+
+# Copy skills pack next to the app (app resolves ./skills in installed layout)
+echo "Installing skills pack..."
+rm -rf "${APP_DIR}/skills"
+cp -r "${REPO_DIR}/skills" "${APP_DIR}/skills"
 
 # Install dependencies
 echo "Installing dependencies..."
@@ -52,6 +61,7 @@ echo
 echo "=== Installation Complete ==="
 echo
 echo "Shadowrun custom OMP application installed to: ${APP_DIR}"
+echo "Skills pack installed to: ${APP_DIR}/skills"
 echo
 echo "To start the application:"
 echo "  ${APP_DIR}/shadowrun"

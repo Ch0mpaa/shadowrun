@@ -1,112 +1,196 @@
 /**
  * Shadowrun Custom OMP Application
  *
- * Bundles shadowrun skills, MCP servers, and configuration into a custom OMP application.
- * Similar to how red-run's install script sets up Claude Code with pentesting capabilities.
+ * Bundles shadowrun skills into a custom OMP application built on the
+ * pi-coding-agent SDK. Skills are discovered dynamically from ../skills —
+ * every SKILL.md on disk is loaded, so the app never drifts from the repo.
+ *
+ * Usage:
+ *   bun run shadowrun-app.ts            # interactive TUI with all skills
+ *   SHADOWRUN_LIST_SKILLS=1 bun run shadowrun-app.ts   # load + report, no TUI
  */
 
 import {
-	createAgentSession,
-	DefaultResourceLoader,
-	getAgentDir,
+	createAgentSessionServices,
+	createAgentSessionFromServices,
+	createAgentSessionRuntime,
 	SessionManager,
-	createSyntheticSourceInfo,
-	type Skill,
+	InteractiveMode,
+	getAgentDir,
+	type AgentSessionServices,
 } from "@earendil-works/pi-coding-agent";
-import { resolve } from "node:path";
-import { readdir } from "node:fs/promises";
+import { resolve, dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 
-// Shadowrun skill definitions - all 29 ported skills
-const shadowrunSkills: Skill[] = [
-	// AD attacks (15 skills)
-	{ name: "acl-abuse", description: "ACL abuse and permission escalation in AD", filePath: "/virtual/ad/acl-abuse/SKILL.md", baseDir: "/virtual/ad/acl-abuse", sourceInfo: createSyntheticSourceInfo("/virtual/ad/acl-abuse/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "ad-discovery", description: "Active Directory discovery and enumeration", filePath: "/virtual/ad/ad-discovery/SKILL.md", baseDir: "/virtual/ad/ad-discovery", sourceInfo: createSyntheticSourceInfo("/virtual/ad/ad-discovery/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "ad-persistence", description: "AD persistence techniques (Golden Ticket, Silver Ticket, DCSync)", filePath: "/virtual/ad/ad-persistence/SKILL.md", baseDir: "/virtual/ad/ad-persistence", sourceInfo: createSyntheticSourceInfo("/virtual/ad/ad-persistence/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "adcs-access-and-relay", description: "ADCS access and relay attacks", filePath: "/virtual/ad/adcs-access-and-relay/SKILL.md", baseDir: "/virtual/ad/adcs-access-and-relay", sourceInfo: createSyntheticSourceInfo("/virtual/ad/adcs-access-and-relay/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "adcs-persistence", description: "ADCS persistence via certificate templates", filePath: "/virtual/ad/adcs-persistence/SKILL.md", baseDir: "/virtual/ad/adcs-persistence", sourceInfo: createSyntheticSourceInfo("/virtual/ad/adcs-persistence/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "adcs-template-abuse", description: "ADCS template abuse and ESC attacks", filePath: "/virtual/ad/adcs-template-abuse/SKILL.md", baseDir: "/virtual/ad/adcs-template-abuse", sourceInfo: createSyntheticSourceInfo("/virtual/ad/adcs-template-abuse/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "auth-coercion-relay", description: "Authentication coercion and relay attacks", filePath: "/virtual/ad/auth-coercion-relay/SKILL.md", baseDir: "/virtual/ad/auth-coercion-relay", sourceInfo: createSyntheticSourceInfo("/virtual/ad/auth-coercion-relay/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "credential-dumping", description: "Credential dumping from LSASS, SAM, NTDS.dit", filePath: "/virtual/ad/credential-dumping/SKILL.md", baseDir: "/virtual/ad/credential-dumping", sourceInfo: createSyntheticSourceInfo("/virtual/ad/credential-dumping/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "gpo-abuse", description: "Group Policy Object abuse and manipulation", filePath: "/virtual/ad/gpo-abuse/SKILL.md", baseDir: "/virtual/ad/gpo-abuse", sourceInfo: createSyntheticSourceInfo("/virtual/ad/gpo-abuse/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "kerberos-delegation", description: "Kerberos delegation attacks (unconstrained, constrained, resource-based)", filePath: "/virtual/ad/kerberos-delegation/SKILL.md", baseDir: "/virtual/ad/kerberos-delegation", sourceInfo: createSyntheticSourceInfo("/virtual/ad/kerberos-delegation/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "kerberos-roasting", description: "Kerberos roasting (Kerberoasting, AS-REP roasting)", filePath: "/virtual/ad/kerberos-roasting/SKILL.md", baseDir: "/virtual/ad/kerberos-roasting", sourceInfo: createSyntheticSourceInfo("/virtual/ad/kerberos-roasting/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "kerberos-ticket-forging", description: "Kerberos ticket forging (Golden/Silver tickets)", filePath: "/virtual/ad/kerberos-ticket-forging/SKILL.md", baseDir: "/virtual/ad/kerberos-ticket-forging", sourceInfo: createSyntheticSourceInfo("/virtual/ad/kerberos-ticket-forging/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "pass-the-hash", description: "Pass-the-hash and pass-the-ticket attacks", filePath: "/virtual/ad/pass-the-hash/SKILL.md", baseDir: "/virtual/ad/pass-the-hash", sourceInfo: createSyntheticSourceInfo("/virtual/ad/pass-the-hash/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "sccm-exploitation", description: "SCCM/MECM exploitation and deployment abuse", filePath: "/virtual/ad/sccm-exploitation/SKILL.md", baseDir: "/virtual/ad/sccm-exploitation", sourceInfo: createSyntheticSourceInfo("/virtual/ad/sccm-exploitation/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "trust-attacks", description: "AD trust relationship attacks (forest, domain)", filePath: "/virtual/ad/trust-attacks/SKILL.md", baseDir: "/virtual/ad/trust-attacks", sourceInfo: createSyntheticSourceInfo("/virtual/ad/trust-attacks/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	
-	// Credential attacks (1 skill)
-	{ name: "password-spraying", description: "Password spraying attacks", filePath: "/virtual/credential/password-spraying/SKILL.md", baseDir: "/virtual/credential/password-spraying", sourceInfo: createSyntheticSourceInfo("/virtual/credential/password-spraying/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	
-	// CTF (1 skill)
-	{ name: "ctf", description: "CTF-specific techniques and challenges", filePath: "/virtual/ctf/SKILL.md", baseDir: "/virtual/ctf", sourceInfo: createSyntheticSourceInfo("/virtual/ctf/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	
-	// Evasion (1 skill)
-	{ name: "av-edr-evasion", description: "AV/EDR evasion techniques", filePath: "/virtual/evasion/av-edr-evasion/SKILL.md", baseDir: "/virtual/evasion/av-edr-evasion", sourceInfo: createSyntheticSourceInfo("/virtual/evasion/av-edr-evasion/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	
-	// Legacy (1 skill)
-	{ name: "legacy", description: "Legacy techniques and compatibility", filePath: "/virtual/legacy/SKILL.md", baseDir: "/virtual/legacy", sourceInfo: createSyntheticSourceInfo("/virtual/legacy/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	
-	// Network (8 skills)
-	{ name: "container-escapes", description: "Container escape techniques (Docker, Kubernetes)", filePath: "/virtual/network/container-escapes/SKILL.md", baseDir: "/virtual/network/container-escapes", sourceInfo: createSyntheticSourceInfo("/virtual/network/container-escapes/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "database-enumeration", description: "Database enumeration and exploitation", filePath: "/virtual/network/database-enumeration/SKILL.md", baseDir: "/virtual/network/database-enumeration", sourceInfo: createSyntheticSourceInfo("/virtual/network/database-enumeration/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "infrastructure-enumeration", description: "Infrastructure enumeration and mapping", filePath: "/virtual/network/infrastructure-enumeration/SKILL.md", baseDir: "/virtual/network/infrastructure-enumeration", sourceInfo: createSyntheticSourceInfo("/virtual/network/infrastructure-enumeration/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "network-recon", description: "Network reconnaissance and port scanning with nmap", filePath: "/virtual/network/network-recon/SKILL.md", baseDir: "/virtual/network/network-recon", sourceInfo: createSyntheticSourceInfo("/virtual/network/network-recon/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "pivoting-tunneling", description: "Pivoting and tunneling techniques", filePath: "/virtual/network/pivoting-tunneling/SKILL.md", baseDir: "/virtual/network/pivoting-tunneling", sourceInfo: createSyntheticSourceInfo("/virtual/network/pivoting-tunneling/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "remote-access-enumeration", description: "Remote access enumeration (RDP, SSH, VNC)", filePath: "/virtual/network/remote-access-enumeration/SKILL.md", baseDir: "/virtual/network/remote-access-enumeration", sourceInfo: createSyntheticSourceInfo("/virtual/network/remote-access-enumeration/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "smb-enumeration", description: "SMB enumeration and exploitation", filePath: "/virtual/network/smb-enumeration/SKILL.md", baseDir: "/virtual/network/smb-enumeration", sourceInfo: createSyntheticSourceInfo("/virtual/network/smb-enumeration/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "smb-exploitation", description: "SMB exploitation techniques", filePath: "/virtual/network/smb-exploitation/SKILL.md", baseDir: "/virtual/network/smb-exploitation", sourceInfo: createSyntheticSourceInfo("/virtual/network/smb-exploitation/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "xmpp-enumeration", description: "XMPP enumeration and exploitation", filePath: "/virtual/network/xmpp-enumeration/SKILL.md", baseDir: "/virtual/network/xmpp-enumeration", sourceInfo: createSyntheticSourceInfo("/virtual/network/xmpp-enumeration/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	
-	// Privilege escalation (11 skills)
-	{ name: "linux-cron-service-abuse", description: "Linux cron and service abuse", filePath: "/virtual/privesc/linux-cron-service-abuse/SKILL.md", baseDir: "/virtual/privesc/linux-cron-service-abuse", sourceInfo: createSyntheticSourceInfo("/virtual/privesc/linux-cron-service-abuse/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "linux-discovery", description: "Linux privilege escalation discovery", filePath: "/virtual/privesc/linux-discovery/SKILL.md", baseDir: "/virtual/privesc/linux-discovery", sourceInfo: createSyntheticSourceInfo("/virtual/privesc/linux-discovery/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "linux-file-path-abuse", description: "Linux file path abuse and PATH hijacking", filePath: "/virtual/privesc/linux-file-path-abuse/SKILL.md", baseDir: "/virtual/privesc/linux-file-path-abuse", sourceInfo: createSyntheticSourceInfo("/virtual/privesc/linux-file-path-abuse/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "linux-kernel-exploits", description: "Linux kernel exploits", filePath: "/virtual/privesc/linux-kernel-exploits/SKILL.md", baseDir: "/virtual/privesc/linux-kernel-exploits", sourceInfo: createSyntheticSourceInfo("/virtual/privesc/linux-kernel-exploits/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	{ name: "linux-sudo-suid-capabilities", description: "Linux sudo, SUID, and capabilities abuse", filePath: "/virtual/privesc/linux-sudo-suid-capabilities/SKILL.md", baseDir: "/virtual/privesc/linux-sudo-suid-capabilities", sourceInfo: createSyntheticSourceInfo("/virtual/privesc/linux-sudo-suid-capabilities/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-	
-	// Web (remaining skills)
-	{ name: "web-discovery", description: "Web application discovery and enumeration", filePath: "/virtual/web/web-discovery/SKILL.md", baseDir: "/virtual/web/web-discovery", sourceInfo: createSyntheticSourceInfo("/virtual/web/web-discovery/SKILL.md", { source: "shadowrun" }), disableModelInvocation: false },
-];
+const appDir = dirname(fileURLToPath(import.meta.url));
 
-// Custom resource loader that includes shadowrun skills
-const resourceLoader = new DefaultResourceLoader({
-	cwd: process.cwd(),
-	agentDir: getAgentDir(),
-	skillsOverride: (current) => {
-		return {
-			skills: [...current.skills, ...shadowrunSkills],
-			diagnostics: current.diagnostics,
-		};
-	},
-});
-
-await resourceLoader.reload();
-
-// Create session with shadowrun configuration
-const { session } = await createAgentSession({
-	resourceLoader,
-	sessionManager: SessionManager.inMemory(),
-	// Add MCP servers configuration here
-	// Add custom tools here
-	// Add custom extensions here
-});
-
-try {
-	// Subscribe to events
-	session.subscribe((event) => {
-		if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
-			process.stdout.write(event.assistantMessageEvent.delta);
+// Skills directory resolution order:
+//   1. $SHADOWRUN_SKILLS_DIR (explicit override)
+//   2. ./skills   (installed layout: installer copies skills/ next to the app)
+//   3. ../skills  (repo dev layout: omp-app/ sits beside skills/)
+function resolveSkillsDir(): string {
+	const candidates = [
+		process.env.SHADOWRUN_SKILLS_DIR,
+		resolve(appDir, "skills"),
+		resolve(appDir, "..", "skills"),
+	].filter((p): p is string => Boolean(p));
+	for (const c of candidates) {
+		try {
+			if (statSync(c, { throwIfNoEntry: false })?.isDirectory()) return c;
+		} catch {
+			// ignore unreadable candidates
 		}
+	}
+	return candidates[candidates.length - 1];
+}
+
+const skillsDir = resolveSkillsDir();
+
+// ---------------------------------------------------------------------------
+// Banner
+// ---------------------------------------------------------------------------
+
+function printBanner(): void {
+	try {
+		const logo = readFileSync(resolve(appDir, "..", "logo.txt"), "utf8");
+		console.log(logo);
+	} catch {
+		// logo is optional
+	}
+	console.log("Shadowrun — pentesting skills for AI agents");
+	console.log(`Skills directory: ${skillsDir}`);
+	console.log("");
+}
+
+// ---------------------------------------------------------------------------
+// Skill discovery (oracle: count SKILL.md on disk, compare with loaded)
+// ---------------------------------------------------------------------------
+
+function countSkillFilesOnDisk(dir: string): number {
+	let count = 0;
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const full = join(dir, entry.name);
+		if (entry.isDirectory()) {
+			count += countSkillFilesOnDisk(full);
+		} else if (entry.isFile() && entry.name === "SKILL.md") {
+			count += 1;
+		}
+	}
+	return count;
+}
+
+interface SkillCheck {
+	onDisk: number;
+	loaded: number;
+	missing: string[];
+}
+
+function verifySkills(services: AgentSessionServices): SkillCheck {
+	const { skills, diagnostics } = services.resourceLoader.getSkills();
+	const loadedPaths = new Set(skills.map((s) => s.filePath));
+
+	const onDisk = countSkillFilesOnDisk(skillsDir);
+	const missing: string[] = [];
+	for (const entry of walkSkillDirs(skillsDir)) {
+		if (!loadedPaths.has(entry)) missing.push(relative(skillsDir, entry));
+	}
+
+	for (const d of diagnostics) {
+		console.warn(`[shadowrun] skill diagnostic (${d.type}): ${d.message}${d.path ? ` — ${d.path}` : ""}`);
+	}
+
+	return { onDisk, loaded: skills.length, missing };
+}
+
+function walkSkillDirs(dir: string): string[] {
+	const out: string[] = [];
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const full = join(dir, entry.name);
+		if (entry.isDirectory()) {
+			out.push(...walkSkillDirs(full));
+		} else if (entry.isFile() && entry.name === "SKILL.md") {
+			out.push(full);
+		}
+	}
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+	printBanner();
+
+	if (!statSync(skillsDir, { throwIfNoEntry: false })?.isDirectory()) {
+		console.error(`[shadowrun] skills directory not found: ${skillsDir}`);
+		process.exit(1);
+	}
+
+	const cwd = process.cwd();
+	const agentDir = getAgentDir();
+
+	// 1. Services — dynamic skill discovery from the repo's skills/ tree.
+	const services = await createAgentSessionServices({
+		cwd,
+		agentDir,
+		resourceLoaderOptions: {
+			additionalSkillPaths: [skillsDir],
+		},
 	});
 
-	// Start the session
-	await session.prompt("Initialize shadowrun engagement");
-	
-	console.log("\n=== Shadowrun Session Initialized ===");
-	console.log("Skills loaded:", shadowrunSkills.map(s => s.name).join(", "));
-	console.log("Use /shadowrun-ctf to start an engagement");
-	
-} finally {
-	session.dispose();
+	// 2. Verify every skill on disk actually loaded.
+	const check = verifySkills(services);
+	console.log(`[shadowrun] skills on disk: ${check.onDisk}, loaded: ${check.loaded}`);
+	if (check.missing.length > 0) {
+		console.error(`[shadowrun] ${check.missing.length} skill(s) failed to load:`);
+		for (const m of check.missing) console.error(`  - ${m}`);
+		process.exit(1);
+	}
+	console.log(`[shadowrun] all ${check.loaded} skills verified`);
+
+	if (process.env.SHADOWRUN_LIST_SKILLS) {
+		const { skills } = services.resourceLoader.getSkills();
+		for (const s of skills.sort((a, b) => a.name.localeCompare(b.name))) {
+			console.log(`  ${s.name.padEnd(32)} ${s.description.slice(0, 72)}`);
+		}
+		return;
+	}
+
+	// 3. Runtime factory — reused by /new, /resume, /fork inside the TUI.
+	const createRuntime = async (opts: {
+		cwd: string;
+		agentDir: string;
+		sessionManager: SessionManager;
+	}) => {
+		const svc = await createAgentSessionServices({
+			cwd: opts.cwd,
+			agentDir: opts.agentDir,
+			resourceLoaderOptions: {
+				additionalSkillPaths: [skillsDir],
+			},
+		});
+		const created = await createAgentSessionFromServices({
+			services: svc,
+			sessionManager: opts.sessionManager,
+		});
+		return { ...created, services: svc, diagnostics: [] };
+	};
+
+	const sessionManager = SessionManager.create(cwd);
+	const runtime = await createAgentSessionRuntime(createRuntime, {
+		cwd,
+		agentDir,
+		sessionManager,
+	});
+
+	// 4. Interactive TUI.
+	const mode = new InteractiveMode(runtime, { verbose: true });
+	await mode.run();
 }
+
+main().catch((err) => {
+	console.error("[shadowrun] fatal:", err);
+	process.exit(1);
+});

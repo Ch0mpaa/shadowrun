@@ -1,91 +1,78 @@
 # Shadowrun Custom OMP Application
 
-A custom OMP application that bundles shadowrun skills, MCP servers, and configuration into a standalone pentesting platform.
-
-## Overview
-
-Similar to how red-run's install script sets up Claude Code with pentesting capabilities, this custom OMP application bundles shadowrun into a standalone application using the OMP SDK (`@earendil-works/pi-coding-agent`).
+A custom OMP application that bundles the shadowrun skills pack into a standalone
+pentesting platform built on the OMP SDK (`@earendil-works/pi-coding-agent`).
 
 ## What It Does
 
-The custom OMP application:
-- **Bundles shadowrun skills** — All 70+ pentesting skills are loaded into the session
-- **Configures MCP servers** — skill-router, nmap-server, shell-server, state-server, browser-server, rdp-server
-- **Custom system prompt** — Pre-configured with shadowrun framing and authorization context
-- **Standalone application** — Runs independently of the main OMP installation
-
-## Installation
-
-```bash
-./install-shadowrun-app.sh
-```
-
-This script:
-1. Creates `~/.local/share/shadowrun-app/`
-2. Copies application files
-3. Installs dependencies with `bun install`
-4. Creates a launcher script at `~/.local/share/shadowrun-app/shadowrun`
+- **Dynamic skill discovery** — scans `../skills/` at startup and loads every
+  `SKILL.md` it finds (70 skills as of this writing). No hardcoded list: the app
+  never drifts from the repo.
+- **Load verification** — counts `SKILL.md` files on disk, compares against the
+  skills the SDK actually loaded, and exits non-zero listing any that failed.
+- **Interactive TUI** — full `InteractiveMode` session (model cycling, `/` commands,
+  bash mode, session persistence via `SessionManager`).
+- **Skill listing mode** — `SHADOWRUN_LIST_SKILLS=1` loads and prints every skill
+  name/description without starting the TUI (useful for CI or quick audits).
 
 ## Usage
 
 ```bash
-# Add to PATH
-export PATH="$PATH:~/.local/share/shadowrun-app"
+cd omp-app
+bun install          # or link the global SDK (see Development)
 
-# Start the application
-shadowrun
-```
+# Interactive session with all shadowrun skills
+bun run shadowrun-app.ts
 
-Or run directly:
-```bash
-~/.local/share/shadowrun-app/shadowrun
+# Audit mode: load skills, print them, exit
+SHADOWRUN_LIST_SKILLS=1 bun run shadowrun-app.ts
 ```
 
 ## Architecture
 
 ```
-shadowrun-app/
-├── shadowrun-app.ts      # Main application entry point
-├── package.json          # Dependencies
-└── shadowrun            # Launcher script
+shadowrun-app.ts
+  ├── printBanner()            # logo.txt + header
+  ├── createAgentSessionServices({
+  │     resourceLoaderOptions: {
+  │       additionalSkillPaths: [<repo>/skills]   # recursive SKILL.md scan
+  │     }
+  │   })
+  ├── verifySkills()           # disk count vs loaded count, per-file diff
+  ├── createAgentSessionRuntime(factory, …)   # factory reused by /new /resume /fork
+  └── new InteractiveMode(runtime).run()      # TUI
 ```
 
-The application uses the OMP SDK to:
-1. Create a custom session with shadowrun skills loaded
-2. Configure MCP servers for on-demand skill loading
-3. Set up the engagement state database
-4. Provide a custom system prompt with shadowrun framing
-
-## Comparison to Red-Run
-
-| Feature | Red-Run | Shadowrun OMP App |
-|---------|---------|-------------------|
-| Platform | Claude Code | OMP |
-| Installation | `./install.sh` | `./install-shadowrun-app.sh` |
-| Skills | `~/.claude/skills/` | Bundled in app |
-| MCP Servers | `~/.claude/settings.json` | Configured in app |
-| Launch | `claude` command | `shadowrun` command |
-| Customization | Plugin system | OMP SDK |
+Skills flow through the SDK's `DefaultResourceLoader` via `additionalSkillPaths`,
+so they merge with (and can collide-check against) the user's global skills in
+`~/.agents/skills/`. Collisions are reported as diagnostics, first-wins.
 
 ## Development
 
-To modify the application:
+The SDK is installed globally (`npm i -g @earendil-works/pi-coding-agent`).
+To run from this directory without a local install, link it:
 
 ```bash
-cd ~/.local/share/shadowrun-app
-# Edit shadowrun-app.ts
-# Restart the application
+# Windows (no admin needed)
+powershell -NoProfile -Command "New-Item -ItemType Junction -Path 'node_modules\@earendil-works\pi-coding-agent' -Target '<global>\node_modules\@earendil-works\pi-coding-agent'"
+
+# Linux/macOS
+mkdir -p node_modules/@earendil-works
+ln -s "$(npm root -g)/@earendil-works/pi-coding-agent" node_modules/@earendil-works/pi-coding-agent
 ```
+
+Then `bun run shadowrun-app.ts`.
 
 ## Requirements
 
-- **bun** — JavaScript runtime (https://bun.sh/)
-- **uv** — Python package manager (for MCP servers)
-- **Docker** — For nmap and shell servers (optional)
+- **bun** ≥ 1.3 (https://bun.sh/)
+- **@earendil-works/pi-coding-agent** ≥ 0.85.1 (global or local install)
+- A configured model provider (OMP `auth.json` / `models.json` in the agent dir)
 
-## Files
+## Not Yet Implemented
 
-- `shadowrun-app.ts` — Main application entry point
-- `package.json` — Dependencies and scripts
-- `install-shadowrun-app.sh` — Installation script
-- `shadowrun` — Launcher script (created by install)
+- MCP server wiring (skill-router, nmap-server, state-server, …) — the app
+  currently relies on the user's global MCP config (`~/.omp/agent/mcp.json`).
+- Custom system prompt injection (shadowrun framing) — skills carry their own
+  preamble framing instead.
+- Engagement directory bootstrap (`engagement/state.db`, `scope.md`).

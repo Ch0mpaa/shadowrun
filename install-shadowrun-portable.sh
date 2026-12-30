@@ -9,7 +9,17 @@ set -euo pipefail
 # Requires: bun (https://bun.sh/)
 
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
-PORTABLE_DIR="${SHADOWRUN_PORTABLE_DIR:-${HOME}/.shadowrun-portable}"
+
+# Determine home directory (cross-platform)
+if [[ -n "${SHADOWRUN_PORTABLE_DIR:-}" ]]; then
+    PORTABLE_DIR="${SHADOWRUN_PORTABLE_DIR}"
+elif [[ -n "${HOME:-}" ]]; then
+    PORTABLE_DIR="${HOME}/.shadowrun-portable"
+elif [[ -n "${USERPROFILE:-}" ]]; then
+    PORTABLE_DIR="${USERPROFILE}/.shadowrun-portable"
+else
+    PORTABLE_DIR="${REPO_DIR}/.shadowrun-portable"
+fi
 
 echo "=== Shadowrun Portable OMP Application Installation ==="
 echo
@@ -68,9 +78,9 @@ cat > "${PORTABLE_DIR}/.shadowrun-config" << EOF
 
 PORTABLE_DIR="${PORTABLE_DIR}"
 SKILLS_DIR="${PORTABLE_DIR}/skills"
-STOCK_OMP="${HOME}/AppData/Local/omp/omp.exe"  # Windows path, adjust for other OS
+STOCK_OMP="${USERPROFILE:-${HOME}}/AppData/Local/omp/omp.exe"  # Windows path, adjust for other OS
 
-# The stock OMP installation is at: ${HOME}/AppData/Local/omp/
+# The stock OMP installation is at: ${USERPROFILE:-${HOME}}/AppData/Local/omp/
 # This portable version is at: ${PORTABLE_DIR}
 # They are completely independent.
 EOF
@@ -89,5 +99,5 @@ echo "  export PATH=\"\$PATH:${PORTABLE_DIR}\""
 echo "  shadowrun"
 echo
 echo "This portable version is completely independent of the stock OMP installation."
-echo "Stock OMP location: ${HOME}/AppData/Local/omp/"
+echo "Stock OMP location: ${USERPROFILE:-${HOME}}/AppData/Local/omp/"
 echo "Portable version location: ${PORTABLE_DIR}"
